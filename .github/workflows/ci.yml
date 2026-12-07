@@ -5,6 +5,8 @@ name: ci
 # so nothing is executed here: a headless runner has no display and no GPU.
 # .github/scripts/package.py proves the build (every executable produced) and
 # turns it into an artifact that can be tested on a real machine afterwards.
+# That script is stdlib-only and runs on the Python 3 each runner image already
+# provides, so there is no setup-python step to install or pin one.
 
 on:
   push:
@@ -12,6 +14,10 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
+
+# The jobs only read the repository. Artifact upload does not use GITHUB_TOKEN
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -22,11 +28,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
+      # github.sha is the full 40-character hash; the artifact name and
+      # its payload directory use the 7 characters for readability
+      - name: Short commit hash
+        id: sha
+        shell: bash
+        run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       # windows-latest is the Windows Server 2025 VS2026 image, which ships only
       # Visual Studio 2026; windows-2022/windows-2025 carry 2022. Resolve the
@@ -55,7 +64,7 @@ jobs:
       # packaging step writes). OFF by default: GDM is only a dependency.
       - name: Configure
         run: cmake -S . -B build -G "$env:VS_GENERATOR" -A x64
-              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DINCLUDE_DISTRIB=true -DGDM_BUILD_EXAMPLES=ON
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DINCLUDE_DISTRIB=true -DGDM_BUILD_EXAMPLES=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 
       - name: Build
         run: cmake --build build --config RelWithDebInfo --parallel 4
@@ -64,29 +73,34 @@ jobs:
       # assets it loads at runtime.
       - name: Verify and package
         run: python .github/scripts/package.py --config RelWithDebInfo
-              --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-windows-${{ github.sha }}"
+              --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-windows-${{ steps.sha.outputs.short }}"
         env:
           ARTIFACT_DIR: ${{ runner.temp }}/ogl-gdm-artifacts
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ogl-gdm-windows-${{ github.sha }}
+          name: ogl-gdm-windows-${{ steps.sha.outputs.short }}
           # upload-artifact always zips what it is handed, so hand it the
           # unpacked payload: the download then expands straight into the
           # tutorial folders instead of into another archive.
-          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-windows-${{ github.sha }}
+          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-windows-${{ steps.sha.outputs.short }}
           if-no-files-found: error
+          retention-days: 14
 
   build-macos:
     runs-on: macos-latest # Apple Silicon
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
+      # github.sha is the full 40-character hash; the artifact name and
+      # its payload directory use the 7 characters `git log --oneline`
+      # shows, matching the zip name package.py writes.
+      - name: Short commit hash
+        id: sha
+        shell: bash
+        run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       # Xcode's OpenGL.framework and the command line tools cover the system
       # interfaces; every third-party library still comes from gdm.
@@ -102,29 +116,34 @@ jobs:
 
       - name: Verify and package
         run: python3 .github/scripts/package.py --config RelWithDebInfo
-              --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-macos-${{ github.sha }}"
+              --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-macos-${{ steps.sha.outputs.short }}"
         env:
           ARTIFACT_DIR: ${{ runner.temp }}/ogl-gdm-artifacts
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ogl-gdm-macos-${{ github.sha }}
+          name: ogl-gdm-macos-${{ steps.sha.outputs.short }}
           # upload-artifact always zips what it is handed, so hand it the
           # unpacked payload: the download then expands straight into the
           # tutorial folders instead of into another archive.
-          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-macos-${{ github.sha }}
+          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-macos-${{ steps.sha.outputs.short }}
           if-no-files-found: error
+          retention-days: 14
 
   build-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
+      # github.sha is the full 40-character hash; the artifact name and
+      # its payload directory use the 7 characters `git log --oneline`
+      # shows, matching the zip name package.py writes.
+      - name: Short commit hash
+        id: sha
+        shell: bash
+        run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       # The only system packages the build needs: GL/GLU headers (the top level
       # links -lGL -lGLU) and the X11 headers GLFW 3.4 compiles its X11 and
@@ -154,16 +173,17 @@ jobs:
 
       - name: Verify and package
         run: python3 .github/scripts/package.py --config RelWithDebInfo
-              --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-linux-${{ github.sha }}"
+              --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-linux-${{ steps.sha.outputs.short }}"
         env:
           ARTIFACT_DIR: ${{ runner.temp }}/ogl-gdm-artifacts
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ogl-gdm-linux-${{ github.sha }}
+          name: ogl-gdm-linux-${{ steps.sha.outputs.short }}
           # upload-artifact always zips what it is handed, so hand it the
           # unpacked payload: the download then expands straight into the
           # tutorial folders instead of into another archive.
-          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-linux-${{ github.sha }}
+          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-linux-${{ steps.sha.outputs.short }}
           if-no-files-found: error
+          retention-days: 14

@@ -157,6 +157,15 @@ output does not disappear with the window:
     macOS / Linux:  ./smoke-test.sh
     Windows:        .\\smoke-test.ps1
 
+If Windows says it cannot run scripts on this system (the execution policy),
+run smoke-test.cmd instead (or double-click it), or allow it for this one run
+only - nothing is changed permanently:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\\smoke-test.ps1
+
+Add a file name after the script name to write all output to that file instead
+of the console, e.g. .\\smoke-test.ps1 log.txt
+
 Every executable runs, all of them, including the two or three that share a
 source folder (misc05_picking alone covers picking by three different
 techniques). Output appears in the console in both modes. If nobody is watching,
@@ -546,6 +555,30 @@ def bundle_libs(binary, lib_dir):
     return sorted(set(bundled.values()))
 
 
+def describe_payload(stage_root: Path) -> str:
+    """What the payload is made of, biggest category first: a surprising
+    artifact size should be explainable from the log alone."""
+    buckets = {"executables": 0, "debug symbols": 0, "libraries": 0, "assets": 0}
+    for path in stage_root.rglob("*"):
+        if not path.is_file():
+            continue
+        size = path.stat().st_size
+        rel = path.relative_to(stage_root).as_posix()
+        if rel.endswith(".pdb"):
+            buckets["debug symbols"] += size
+        elif rel.startswith(LIB_DIR_NAME + "/"):
+            buckets["libraries"] += size
+        elif is_executable_file(path):
+            buckets["executables"] += size
+        else:
+            buckets["assets"] += size
+    total = sum(buckets.values())
+    parts = [f"{name} {human_size(size)}"
+             for name, size in sorted(buckets.items(), key=lambda kv: -kv[1])
+             if size]
+    return f"{human_size(total)}: " + ", ".join(parts)
+
+
 def stage_target(name, source_dir, exe_path, build_dir, config, stage_root,
                  repo_root, extra_dlls, lib_dir, exe_names, dest_dir=None):
     """dest_dir: stage the exe directly there, with no sources copied - for
@@ -637,7 +670,7 @@ def stage_smoke_tests(stage_root: Path, plat: str):
     can run every tutorial at once instead of one by one. Only this platform's
     script is copied - the others would be dead weight."""
     for script in sorted(SCRIPT_DIR.glob("smoke-test.*")):
-        if plat == "windows" and script.suffix != ".ps1":
+        if plat == "windows" and script.suffix not in (".ps1", ".cmd"):
             continue
         if plat != "windows" and script.suffix != ".sh":
             continue
@@ -873,6 +906,7 @@ def main(argv=None):
         print(f"\npackaged {len(found)} executables, "
               f"{bundled_total} non-system librar(ies), {len(dlls)} dll(s) "
               f"-> {zip_path} ({human_size(zip_path.stat().st_size)})")
+        print("payload " + describe_payload(stage_root))
         if keep_staging:
             print(f"payload tree kept at {stage_root}")
     finally:
