@@ -873,8 +873,7 @@ def main(argv=None):
             if plat == "macos":
                 print("         a downloaded copy asks Gatekeeper approval for each of\n"
                       "         these files once; `xattr -dr com.apple.quarantine .`\n"
-                      "         in the payload root clears them all at once.",
-                      file=sys.stderr)
+                      "         in the payload root clears them all at once.")
 
         zip_path = None
         if make_zip:
@@ -914,7 +913,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    # A pipe (the CI log) makes stdout block-buffered while stderr is not, so
-    # notes printed to stderr would land ahead of the report they belong to.
+    # A pipe (the CI log) makes stdout block-buffered: without this the whole
+    # report appears only at exit, after every error printed to stderr.
     sys.stdout.reconfigure(line_buffering=True)
     sys.exit(main())
