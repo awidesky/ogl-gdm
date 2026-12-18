@@ -2,15 +2,6 @@ if(MSVC AND NOT "${MSVC_VERSION}" LESS 1400)
 	add_definitions( "/MP" )
 endif()
 
-
-add_definitions(
-	-DTW_STATIC
-	-DTW_NO_LIB_PRAGMA
-	-DTW_NO_DIRECT3D
-	-DGLEW_STATIC
-	-D_CRT_SECURE_NO_WARNINGS
-)
-
 ### Opengl dependencies ###
 
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "Build the GLFW documentation")
@@ -39,6 +30,18 @@ FetchGDM("${GDM_SRC_DIR}" "${GDM_TAG}")
 # gdm always lives at ${GDM_SRC_DIR} (a subdirectory of this source tree), so
 # the one-arg form is valid; binary dir defaults to <build>/external/gdm.
 add_subdirectory("${GDM_SRC_DIR}")
+
+# Declared after gdm on purpose: add_definitions() reaches subdirectories added
+# later (and every target of this directory), so gdm and the dependencies it
+# fetches build with their own definitions only - as in any other project.
+add_definitions(
+	-DTW_STATIC
+	-DTW_NO_LIB_PRAGMA
+	-DTW_NO_DIRECT3D
+	-DGLEW_STATIC
+	-D_CRT_SECURE_NO_WARNINGS
+)
+
 set(OPENGL_LIBRARY
 	${OPENGL_LIBRARY}
 	gdm::window # original script only add glfw, I don't know if ANTTWEAKBAR really need it, but..
