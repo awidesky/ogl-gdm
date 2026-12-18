@@ -58,7 +58,8 @@ jobs:
           "VS_GENERATOR=$generator" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       # No preinstalled OpenGL libraries are needed: gdm downloads and builds
-      # GLFW/GLEW/GLM/GLAD/Assimp from source, and everything static.
+      # GLFW/GLEW/GLM/GLAD from source, Assimp/Bullet/AntTweakBar are vendored
+      # in external/, and everything links statically.
       # GDM_BUILD_EXAMPLES builds gdm's example; package.py stages it at the root
       # of the artifact, and both smoke tests run it (see the README.txt the
       # packaging step writes). OFF by default: GDM is only a dependency.

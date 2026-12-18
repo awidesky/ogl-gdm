@@ -10,7 +10,7 @@ With `-G Xcode` on macOS, configuring takes a few extra minutes: under that gene
 Running `brew install cpptrace` would make GDM use the installed one, so initial configuration time will reduce.
 
 Note that Assimp, Bullet, and AntTweakBar are still bundled, since they're not supported by `GDM`.
-AntTweakBar is no longer maintained and causes build problems on macOS (on Windows it builds successfully but does not work correctly at runtime). The samples that depend on it are `tutorial17_rotations`, `misc05_picking_slow_easy`, `misc05_picking_custom`, and `misc05_picking_BulletPhysics`, and those targets are excluded from ALL_BUILD on macOS.
+AntTweakBar is no longer maintained upstream, but the bundled copy builds and works on Windows, macOS, and Linux.
   
   
 컴퓨터그래픽스 수업 실습을 위해 오신 경우, 혹시라도 설치나 빌드, 사용 중 문제가 생기면 issue에 남겨 주세요.

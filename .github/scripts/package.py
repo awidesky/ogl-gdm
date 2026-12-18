@@ -748,7 +748,7 @@ def main(argv=None):
                         help="multi-config generator configuration, e.g. RelWithDebInfo")
     parser.add_argument("--out-dir", type=Path, default=None,
                         help="where the zip is written "
-                             "(default: $ARTIFACT_DIR or <repo-root>/dist)")
+                             "(default: <repo-root>/dist)")
     parser.add_argument("--payload-dir", type=Path, default=None,
                         help="leave the unpacked payload in this directory "
                              "instead of writing a zip (for upload-artifact, "
@@ -763,7 +763,7 @@ def main(argv=None):
 
     repo_root = args.repo_root.resolve()
     build_dir = args.build_dir or repo_root / "build"
-    out_dir = args.out_dir or Path(os.environ.get("ARTIFACT_DIR", repo_root / "dist"))
+    out_dir = args.out_dir or repo_root / "dist"
     # upload-artifact zips the payload itself; a second archive of the same
     # files would only cost time, so --payload-dir skips it unless asked.
     make_zip = args.payload_dir is None or args.out_dir is not None
