@@ -2,7 +2,6 @@
 **/*.exe
 build/*
 bin-*/*
-distrib/build_*/*
 **.bak
 **.orig
 screenshot.bmp
@@ -40,6 +39,10 @@ tutorial14_render_to_texture/tutorial14_render_to_texture
 tutorial15_lightmaps/tutorial15_lightmaps
 tutorial16_shadowmaps/tutorial16_shadowmaps
 tutorial16_shadowmaps/tutorial16_shadowmaps_simple
+tutorial17_rotations/tutorial17_rotations
+misc05_picking/misc05_picking_slow_easy
+misc05_picking/misc05_picking_custom
+misc05_picking/misc05_picking_BulletPhysics
 tutorial18_billboards_and_particles/tutorial18_billboards
 tutorial18_billboards_and_particles/tutorial18_particles
 

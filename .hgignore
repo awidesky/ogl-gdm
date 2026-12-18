@@ -4,7 +4,6 @@ syntax: glob
 *.exe
 build/*
 bin-*/*
-distrib/build_*/*
 *.bak
 *.orig
 screenshot.bmp
