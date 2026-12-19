@@ -58,24 +58,27 @@ jobs:
           "VS_GENERATOR=$generator" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       # No preinstalled OpenGL libraries are needed: gdm downloads and builds
-      # GLFW/GLEW/GLM/GLAD/Assimp from source, and everything static.
+      # GLFW/GLEW/GLM/GLAD from source, Assimp/Bullet/AntTweakBar are vendored
+      # in external/, and everything links statically.
       # GDM_BUILD_EXAMPLES builds gdm's example; package.py stages it at the root
       # of the artifact, and both smoke tests run it (see the README.txt the
       # packaging step writes). OFF by default: GDM is only a dependency.
       - name: Configure
         run: cmake -S . -B build -G "$env:VS_GENERATOR" -A x64
-              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DINCLUDE_DISTRIB=true -DGDM_BUILD_EXAMPLES=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGDM_BUILD_EXAMPLES=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 
+      # Node reuse only keeps idle MSBuild processes alive for a next build,
+      # which a CI job never runs; the runner would terminate them as orphans.
       - name: Build
         run: cmake --build build --config RelWithDebInfo --parallel 4
+        env:
+          MSBUILDDISABLENODEREUSE: 1
 
-      # Fails the job if any target did not link; then zips every exe with the
+      # Fails the job if any target did not link; then stages every exe with the
       # assets it loads at runtime.
       - name: Verify and package
         run: python .github/scripts/package.py --config RelWithDebInfo
               --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-windows-${{ steps.sha.outputs.short }}"
-        env:
-          ARTIFACT_DIR: ${{ runner.temp }}/ogl-gdm-artifacts
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -96,7 +99,7 @@ jobs:
 
       # github.sha is the full 40-character hash; the artifact name and
       # its payload directory use the 7 characters `git log --oneline`
-      # shows, matching the zip name package.py writes.
+      # shows.
       - name: Short commit hash
         id: sha
         shell: bash
@@ -109,7 +112,7 @@ jobs:
       # packaging step writes). OFF by default: GDM is only a dependency.
       - name: Configure
         run: cmake -S . -B build -G Xcode
-              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DINCLUDE_DISTRIB=true -DGDM_BUILD_EXAMPLES=ON
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGDM_BUILD_EXAMPLES=ON
 
       - name: Build
         run: cmake --build build --config RelWithDebInfo --parallel 3
@@ -117,8 +120,6 @@ jobs:
       - name: Verify and package
         run: python3 .github/scripts/package.py --config RelWithDebInfo
               --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-macos-${{ steps.sha.outputs.short }}"
-        env:
-          ARTIFACT_DIR: ${{ runner.temp }}/ogl-gdm-artifacts
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -139,7 +140,7 @@ jobs:
 
       # github.sha is the full 40-character hash; the artifact name and
       # its payload directory use the 7 characters `git log --oneline`
-      # shows, matching the zip name package.py writes.
+      # shows.
       - name: Short commit hash
         id: sha
         shell: bash
@@ -147,9 +148,10 @@ jobs:
 
       # The only system packages the build needs: GL/GLU headers (the top level
       # links -lGL -lGLU) and the X11 headers GLFW 3.4 compiles its X11 and
-      # Wayland backends against. libwayland/libxkbcommon only exist because
-      # GLFW builds Wayland support by default; -DGLFW_BUILD_WAYLAND=OFF in the
-      # configure step drops them. patchelf is for the packaging step, which
+      # Wayland backends against. libwayland/libxkbcommon are needed because
+      # GLFW builds its Wayland backend by default, as on a beginner's machine
+      # (adding -DGLFW_BUILD_WAYLAND=OFF to Configure would make them
+      # unnecessary). patchelf is for the packaging step, which
       # repoints any shared dependency it has to bundle at $ORIGIN.
       - name: Install system OpenGL/X11 dependencies
         run: |
@@ -166,7 +168,7 @@ jobs:
       # packaging step writes). OFF by default: GDM is only a dependency.
       - name: Configure
         run: cmake -S . -B build -G "Unix Makefiles"
-              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DINCLUDE_DISTRIB=true -DGDM_BUILD_EXAMPLES=ON
+              -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGDM_BUILD_EXAMPLES=ON
 
       - name: Build
         run: cmake --build build --config RelWithDebInfo --parallel 4
@@ -174,8 +176,6 @@ jobs:
       - name: Verify and package
         run: python3 .github/scripts/package.py --config RelWithDebInfo
               --payload-dir "${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-linux-${{ steps.sha.outputs.short }}"
-        env:
-          ARTIFACT_DIR: ${{ runner.temp }}/ogl-gdm-artifacts
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

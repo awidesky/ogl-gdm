@@ -9,11 +9,12 @@ into an artifact: every tutorial executable next to the assets it loads at
 runtime, so a build can be exercised on a machine that has no OpenGL
 development files installed.
 
-Two outputs, both optional in combination:
-  * a zip (--out-dir) - what you hand to someone else
+Two outputs:
+  * a zip (--out-dir; the default) - what you hand to someone else
   * the unpacked payload (--payload-dir) - what actions/upload-artifact should
     get, so the downloaded artifact expands straight into the tutorials instead
-    of into another archive (upload-artifact always zips what it is given)
+    of into another archive (upload-artifact always zips what it is given).
+    Given alone it replaces the zip; with --out-dir as well, both are written.
 
 Usage (usually called from the workflow, but works locally, too):
 
@@ -43,13 +44,17 @@ REPO_ROOT = SCRIPT_DIR.parent.parent
 ADD_EXECUTABLE_RE = re.compile(r"add_executable\s*\(\s*([A-Za-z0-9_.+-]+)([^)]*)\)", re.S)
 OPTION_KEYWORDS = {"win32", "macosx_bundle", "exclude_from_all"}
 
-# Directories whose non-source content is irrelevant to the artifact (only the
-# exe is staged); everything else is copied as-is, which is exactly what the
-# tutorials need: the exe loads shaders/textures/models from its directory.
-BARE_DIRS = {"distrib"}
-
 # gdm's own examples built only when GDM_BUILD_EXAMPLES=ON.
 EXAMPLES_DIR = "external/gdm/examples"
+
+# The executables that keep their .pdb (Windows; each is ~30 MB): those whose
+# smoke-test output glutil symbolizes with cpptrace - stack traces of GL errors
+# and file:line labels of GL objects. Without a .pdb the same output still
+# appears, minus function names and lines.
+PDB_TARGETS = {
+    "tutorial12_extensions",
+    "tutorial13_normal_mapping",
+}
 
 # Not needed to run an exe: build inputs, reference screenshots of the old
 # (removed) automated screenshot tests, and OS/editor noise.
@@ -352,9 +357,8 @@ def strip_debug_info(path: Path):
 
     RelWithDebInfo embeds the debug info of the tutorial *and* of every
     statically linked library (GLEW, cpptrace/libdwarf, GLFW, Assimp, Bullet)
-    into each of the 26 executables - tens of megabytes repeated. GCC/Clang put
-    it in the binary itself, MSVC moves it to a sidecar .pdb, which is why a
-    Linux artifact dwarfs a Windows one. Only the staged copies are touched;
+    into each executable - tens of megabytes repeated. GCC/Clang put it in the
+    binary itself; MSVC moves it to a sidecar .pdb. Only the staged copies are touched;
     the build tree keeps its symbols for anyone who needs a traceback.
     """
     if os.name == "nt":
@@ -589,7 +593,7 @@ def stage_target(name, source_dir, exe_path, build_dir, config, stage_root,
         rel = Path(source_dir.name)
     dest = dest_dir if dest_dir is not None else stage_root / rel
     dest.mkdir(parents=True, exist_ok=True)
-    if dest_dir is None and source_dir.name not in BARE_DIRS:
+    if dest_dir is None:
         # exe_names: every target's file name, so a shared source directory
         # (three exes live in tutorial09_vbo_indexing/, misc05_picking/, ...)
         # never re-stages a sibling that an earlier target already patched -
@@ -597,15 +601,12 @@ def stage_target(name, source_dir, exe_path, build_dir, config, stage_root,
         copy_sources(source_dir, dest, exe_names)
     shutil.copy2(exe_path, dest / exe_path.name)
     relax_permissions(dest / exe_path.name, executable=True)
-    # Best-effort companions so a crash on the test machine can be diagnosed.
-    for suffix in (".pdb", ".ilk", ".exp"):
-        candidate = exe_path.with_suffix(suffix)
-        if candidate.is_file():
-            shutil.copy2(candidate, dest / candidate.name)
-        elif config:
-            candidate = build_dir / config / (name + suffix)
+    if name in PDB_TARGETS:
+        for candidate in (exe_path.with_suffix(".pdb"),
+                          build_dir / config / (name + ".pdb")):
             if candidate.is_file():
                 shutil.copy2(candidate, dest / candidate.name)
+                break
     if extra_dlls:
         # Windows has no rpath: the loader searches the executable's directory
         # only, so DLLs must sit next to each exe. (gdm builds static there, so
@@ -747,43 +748,37 @@ def main(argv=None):
                         help="multi-config generator configuration, e.g. RelWithDebInfo")
     parser.add_argument("--out-dir", type=Path, default=None,
                         help="where the zip is written "
-                             "(default: $ARTIFACT_DIR or <repo-root>/dist)")
+                             "(default: <repo-root>/dist)")
     parser.add_argument("--payload-dir", type=Path, default=None,
-                        help="also leave the unpacked payload in this directory "
-                             "(for upload-artifact, which zips it once); if it "
-                             "exists it is replaced")
+                        help="leave the unpacked payload in this directory "
+                             "instead of writing a zip (for upload-artifact, "
+                             "which zips it once; add --out-dir to get both); "
+                             "if it exists it is replaced")
     parser.add_argument("--no-strip", dest="strip", action="store_false",
                         default=True,
                         help="keep debug information in the executables "
                              "(default: strip it, which cuts the artifact "
                              "substantially; the build tree keeps its symbols)")
-    parser.add_argument("--include-distrib", dest="include_distrib",
-                        action="store_true", default=None,
-                        help="also expect the Windows-only distrib/ targets "
-                             "(-DINCLUDE_DISTRIB=true)")
-    parser.add_argument("--no-include-distrib", dest="include_distrib",
-                        action="store_false",
-                        help="ignore the distrib/ targets even if configured")
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root.resolve()
     build_dir = args.build_dir or repo_root / "build"
-    out_dir = args.out_dir or Path(os.environ.get("ARTIFACT_DIR", repo_root / "dist"))
+    out_dir = args.out_dir or repo_root / "dist"
+    # upload-artifact zips the payload itself; a second archive of the same
+    # files would only cost time, so --payload-dir skips it unless asked.
+    make_zip = args.payload_dir is None or args.out_dir is not None
     config = args.config
 
     plat = PLATFORM_NAMES.get(platform.system(), platform.system().lower())
     sha = git_sha(repo_root)
 
     cache = read_cache(build_dir)
-    include_distrib = args.include_distrib
-    if include_distrib is None:
-        include_distrib = (os.name == "nt"
-                           and cache.get("INCLUDE_DISTRIB", "OFF").upper() == "ON")
-
     targets = list(parse_targets(repo_root / "CMakeLists.txt", repo_root))
-    if include_distrib and (repo_root / "distrib" / "CMakeLists.txt").is_file():
-        targets += parse_targets(repo_root / "distrib" / "CMakeLists.txt",
-                                 repo_root / "distrib")
+    unknown = PDB_TARGETS - {name for name, _ in targets}
+    if unknown:  # a renamed target would otherwise silently lose its symbols
+        print(f"error: PDB_TARGETS names no target: {', '.join(sorted(unknown))}",
+              file=sys.stderr)
+        return 1
     probes = probe_targets(repo_root, cache)
     targets += probes
 
@@ -878,22 +873,23 @@ def main(argv=None):
             if plat == "macos":
                 print("         a downloaded copy asks Gatekeeper approval for each of\n"
                       "         these files once; `xattr -dr com.apple.quarantine .`\n"
-                      "         in the payload root clears them all at once.",
-                      file=sys.stderr)
+                      "         in the payload root clears them all at once.")
 
-        out_dir.mkdir(parents=True, exist_ok=True)
-        zip_path = out_dir / f"ogl-gdm-{plat}-{sha}.zip"
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for path in sorted(stage_root.rglob("*")):
-                if path.is_file():
-                    zf.write(path, path.relative_to(stage_root))
-        # a truncated or CRC-broken entry is what Explorer reports as a
-        # "corrupted" directory, so prove the archive before handing it over
-        with zipfile.ZipFile(zip_path) as zf:
-            corrupt = zf.testzip()
-        if corrupt:
-            print(f"error: archive entry is corrupt: {corrupt}", file=sys.stderr)
-            return 1
+        zip_path = None
+        if make_zip:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            zip_path = out_dir / f"ogl-gdm-{plat}-{sha}.zip"
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                for path in sorted(stage_root.rglob("*")):
+                    if path.is_file():
+                        zf.write(path, path.relative_to(stage_root))
+            # a truncated or CRC-broken entry is what Explorer reports as a
+            # "corrupted" directory, so prove the archive before handing it over
+            with zipfile.ZipFile(zip_path) as zf:
+                corrupt = zf.testzip()
+            if corrupt:
+                print(f"error: archive entry is corrupt: {corrupt}", file=sys.stderr)
+                return 1
 
         problems = validate_payload(stage_root, plat)
         if problems:
@@ -904,8 +900,9 @@ def main(argv=None):
             return 1
 
         print(f"\npackaged {len(found)} executables, "
-              f"{bundled_total} non-system librar(ies), {len(dlls)} dll(s) "
-              f"-> {zip_path} ({human_size(zip_path.stat().st_size)})")
+              f"{bundled_total} non-system librar(ies), {len(dlls)} dll(s)"
+              + (f" -> {zip_path} ({human_size(zip_path.stat().st_size)})"
+                 if zip_path else ""))
         print("payload " + describe_payload(stage_root))
         if keep_staging:
             print(f"payload tree kept at {stage_root}")
@@ -916,4 +913,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # A pipe (the CI log) makes stdout block-buffered: without this the whole
+    # report appears only at exit, after every error printed to stderr.
+    sys.stdout.reconfigure(line_buffering=True)
     sys.exit(main())

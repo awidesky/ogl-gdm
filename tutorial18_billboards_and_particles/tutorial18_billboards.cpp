@@ -239,8 +239,8 @@ int main( void )
 	glDeleteVertexArrays(1, &VertexArrayID);
 #ifdef DRAW_CUBE
 	glDeleteProgram(cubeProgramID);
-	glDeleteVertexArrays(1, &cubevertexbuffer);
-	glDeleteVertexArrays(1, &cubecolorbuffer);
+	glDeleteBuffers(1, &cubevertexbuffer);
+	glDeleteBuffers(1, &cubecolorbuffer);
 #endif
 	// Close OpenGL window and terminate GLFW
 	glfwTerminate();
