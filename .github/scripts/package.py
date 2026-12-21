@@ -35,6 +35,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import zipfile
 from pathlib import Path
 
@@ -149,9 +150,9 @@ they load at runtime. Run them from inside their directory, e.g.:
 Every third-party library the tutorials use (GLFW, GLEW, GLM, Assimp,
 AntTweakBar, Bullet) is linked in, or shipped in the lib/ directory next to
 these folders. You never install those by hand; only what your system does not
-already provide is described below. The executables are stripped: debug
-information is not included, so rebuild locally if you need line-accurate
-tracebacks.
+already provide is described below.
+
+{debug_info}
 
 To run them in sequence, run the smoke test script in this directory. Each
 tutorial runs one at a time and waits until you close its window (Esc), then
@@ -167,6 +168,11 @@ run smoke-test.cmd instead (or double-click it), or allow it for this one run
 only - nothing is changed permanently:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File .\\smoke-test.ps1
+
+or, in the PowerShell window you already have open (that window only):
+
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+    .\\smoke-test.ps1
 
 Add a file name after the script name to write all output to that file instead
 of the console, e.g. .\\smoke-test.ps1 log.txt
@@ -692,14 +698,27 @@ produced the error.
 """
 
 
-def write_readme(stage_root: Path, plat, sha, config, probe_names=()):
+def write_readme(stage_root: Path, plat, sha, config, probe_names=(), stripped=True):
     probe = PROBE_PARAGRAPH.format(exe=probe_names[0]) if probe_names else ""
     note = ".exe (Windows)" if plat == "windows" else ""
+    if plat == "windows":
+        debug_info = (
+            "Debug information (.pdb) is included only for "
+            f"{' and '.join(sorted(PDB_TARGETS))}, so the stack traces of their "
+            "GL errors show function names and source lines; rebuild locally if "
+            "you need that for the others.")
+    elif stripped:
+        debug_info = (
+            "The executables are stripped: debug information is not included, "
+            "so rebuild locally if you need line-accurate tracebacks.")
+    else:
+        debug_info = "The executables keep their debug information."
     (stage_root / "README.txt").write_text(README_TEMPLATE.format(
         plat=plat, sha=sha, config=f" - configuration {config}" if config else "",
         requirements=REQUIREMENTS[plat],
         exe_note=note,
         probe=probe,
+        debug_info=textwrap.fill(debug_info, width=79),
     ))
 
 
@@ -847,7 +866,8 @@ def main(argv=None):
             records.append((name, exe, staged, rel, human_size(exe.stat().st_size),
                             bundled))
         write_manifest(stage_root, records, plat, sha, config)
-        write_readme(stage_root, plat, sha, config, [n for n, _ in probes])
+        write_readme(stage_root, plat, sha, config, [n for n, _ in probes],
+                     stripped=args.strip)
         stage_smoke_tests(stage_root, plat)
 
         # Final pass by content, not by name: every executable in the payload

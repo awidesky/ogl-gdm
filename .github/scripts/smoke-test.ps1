@@ -67,19 +67,23 @@ param(
     [string]$LogFile,         # save everything to this file instead of the console
     [switch]$List,
     [int]$Timed = 0,          # 0 = interactive (wait for the window to close)
-    [switch]$DefenderBypass
+    [switch]$DefenderBypass,
+    # Passed only to the child that -LogFile starts. A switch, not an environment
+    # variable: run as .\smoke-test.ps1 this script shares the caller's session,
+    # so a variable would stay set in that console and turn the next run's
+    # -LogFile into console output.
+    [Parameter(DontShow)][switch]$Redirected
 )
 
 # -LogFile: run this same script again with the OS-level redirect `> file 2>&1`.
 # The redirect is on the process handles, so the executables' own output lands in
 # the file too (Start-Transcript would miss it), unchanged and in order.
-if ($LogFile -and -not $env:SMOKE_LOGGING) {
+if ($LogFile -and -not $Redirected) {
     $LogFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LogFile)
-    $fwd = @()
+    $fwd = @('-Redirected')
     if ($List) { $fwd += '-List' }
     if ($PSBoundParameters.ContainsKey('Timed')) { $fwd += '-Timed', $Timed }
     if ($DefenderBypass) { $fwd += '-DefenderBypass' }
-    $env:SMOKE_LOGGING = '1'
     Write-Host "writing all output to $LogFile"
     cmd /c "powershell -NoProfile -File `"$PSCommandPath`" $fwd > `"$LogFile`" 2>&1"
     exit $LASTEXITCODE
@@ -230,6 +234,6 @@ Write-Host "$passed passed, $failed failed"
 
 # hold the console open so the output above can be read
 Write-Host ''
-if (-not $env:SMOKE_LOGGING) { try { Read-Host 'Press Enter to exit' | Out-Null } catch { } }
+if (-not $Redirected) { try { Read-Host 'Press Enter to exit' | Out-Null } catch { } }
 
 if ($failed -ne 0) { exit 1 }
