@@ -12,9 +12,10 @@ development files installed.
 Two outputs:
   * a zip (--out-dir; the default) - what you hand to someone else
   * the unpacked payload (--payload-dir) - what actions/upload-artifact should
-    get, so the downloaded artifact expands straight into the tutorials instead
-    of into another archive (upload-artifact always zips what it is given).
+    get (the directory above it), so the downloaded artifact is one zip, not a
+    zip inside a zip (upload-artifact always zips what it is given).
     Given alone it replaces the zip; with --out-dir as well, both are written.
+Either way the archive holds a single top-level ogl-gdm-<platform>-<sha> folder.
 
 Usage (usually called from the workflow, but works locally, too):
 
@@ -48,11 +49,13 @@ OPTION_KEYWORDS = {"win32", "macosx_bundle", "exclude_from_all"}
 # gdm's own examples built only when GDM_BUILD_EXAMPLES=ON.
 EXAMPLES_DIR = "external/gdm/examples"
 
-# The executables that keep their .pdb (Windows; each is ~30 MB): those whose
-# smoke-test output glutil symbolizes with cpptrace - stack traces of GL errors
-# and file:line labels of GL objects. Without a .pdb the same output still
-# appears, minus function names and lines.
-PDB_TARGETS = {
+# The executables that keep their debug information (tens of MB each): those
+# whose smoke-test output glutil symbolizes with cpptrace - stack traces of GL
+# errors and file:line labels of GL objects. Without it the same output still
+# appears, minus function names and lines. Windows: the .pdb next to the exe.
+# macOS: a .dSYM made with dsymutil, because the build leaves the debug info in
+# its object files, which are not shipped. Linux: the executable is not stripped.
+DEBUG_INFO_TARGETS = {
     "tutorial12_extensions",
     "tutorial13_normal_mapping",
 }
@@ -574,7 +577,7 @@ def describe_payload(stage_root: Path) -> str:
             continue
         size = path.stat().st_size
         rel = path.relative_to(stage_root).as_posix()
-        if rel.endswith(".pdb"):
+        if rel.endswith(".pdb") or ".dSYM/" in rel:
             buckets["debug symbols"] += size
         elif rel.startswith(LIB_DIR_NAME + "/"):
             buckets["libraries"] += size
@@ -607,7 +610,11 @@ def stage_target(name, source_dir, exe_path, build_dir, config, stage_root,
         copy_sources(source_dir, dest, exe_names)
     shutil.copy2(exe_path, dest / exe_path.name)
     relax_permissions(dest / exe_path.name, executable=True)
-    if name in PDB_TARGETS:
+    if name in DEBUG_INFO_TARGETS:
+        if platform.system() == "Darwin":
+            subprocess.run(["dsymutil", str(exe_path),
+                            "-o", str(dest / (exe_path.name + ".dSYM"))],
+                           check=True, capture_output=True)
         for candidate in (exe_path.with_suffix(".pdb"),
                           build_dir / config / (name + ".pdb")):
             if candidate.is_file():
@@ -701,16 +708,15 @@ produced the error.
 def write_readme(stage_root: Path, plat, sha, config, probe_names=(), stripped=True):
     probe = PROBE_PARAGRAPH.format(exe=probe_names[0]) if probe_names else ""
     note = ".exe (Windows)" if plat == "windows" else ""
-    if plat == "windows":
+    if stripped or plat == "windows":
+        where = {"windows": "a .pdb file next to each",
+                 "macos": "a .dSYM bundle next to each"}.get(
+                     plat, "kept in the executable")
         debug_info = (
-            "Debug information (.pdb) is included only for "
-            f"{' and '.join(sorted(PDB_TARGETS))}, so the stack traces of their "
-            "GL errors show function names and source lines; rebuild locally if "
-            "you need that for the others.")
-    elif stripped:
-        debug_info = (
-            "The executables are stripped: debug information is not included, "
-            "so rebuild locally if you need line-accurate tracebacks.")
+            "Debug information is included only for "
+            f"{' and '.join(sorted(DEBUG_INFO_TARGETS))} ({where}), so the stack "
+            "traces of their GL errors show function names and source lines; "
+            "rebuild locally if you need that for the others.")
     else:
         debug_info = "The executables keep their debug information."
     (stage_root / "README.txt").write_text(README_TEMPLATE.format(
@@ -793,9 +799,9 @@ def main(argv=None):
 
     cache = read_cache(build_dir)
     targets = list(parse_targets(repo_root / "CMakeLists.txt", repo_root))
-    unknown = PDB_TARGETS - {name for name, _ in targets}
+    unknown = DEBUG_INFO_TARGETS - {name for name, _ in targets}
     if unknown:  # a renamed target would otherwise silently lose its symbols
-        print(f"error: PDB_TARGETS names no target: {', '.join(sorted(unknown))}",
+        print(f"error: DEBUG_INFO_TARGETS names no target: {', '.join(sorted(unknown))}",
               file=sys.stderr)
         return 1
     probes = probe_targets(repo_root, cache)
@@ -877,7 +883,11 @@ def main(argv=None):
         for path in sorted(stage_root.rglob("*")):
             if not path.is_file():
                 continue
-            if args.strip and is_executable_file(path):
+            if any(parent.suffix == ".dSYM"
+                   for parent in path.relative_to(stage_root).parents):
+                continue  # debug information, not an executable
+            if (args.strip and is_executable_file(path)
+                    and not (plat == "linux" and path.name in DEBUG_INFO_TARGETS)):
                 strip_debug_info(path)
             # never take an execute bit away: the smoke-test script is a shell
             # script, not a binary, but it must still be runnable as ./smoke-test.sh
@@ -902,7 +912,7 @@ def main(argv=None):
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
                 for path in sorted(stage_root.rglob("*")):
                     if path.is_file():
-                        zf.write(path, path.relative_to(stage_root))
+                        zf.write(path, Path(zip_path.stem) / path.relative_to(stage_root))
             # a truncated or CRC-broken entry is what Explorer reports as a
             # "corrupted" directory, so prove the archive before handing it over
             with zipfile.ZipFile(zip_path) as zf:

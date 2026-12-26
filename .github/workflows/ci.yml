@@ -84,10 +84,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ogl-gdm-windows-${{ steps.sha.outputs.short }}
-          # upload-artifact always zips what it is handed, so hand it the
-          # unpacked payload: the download then expands straight into the
-          # tutorial folders instead of into another archive.
-          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-windows-${{ steps.sha.outputs.short }}
+          # upload-artifact zips the contents of the directory it is handed,
+          # so hand it the one above the payload: the zip then holds a single
+          # ogl-gdm-<platform>-<sha> folder, not a zip inside a zip.
+          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload
           if-no-files-found: error
           retention-days: 14
 
@@ -125,10 +125,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ogl-gdm-macos-${{ steps.sha.outputs.short }}
-          # upload-artifact always zips what it is handed, so hand it the
-          # unpacked payload: the download then expands straight into the
-          # tutorial folders instead of into another archive.
-          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-macos-${{ steps.sha.outputs.short }}
+          # upload-artifact zips the contents of the directory it is handed,
+          # so hand it the one above the payload: the zip then holds a single
+          # ogl-gdm-<platform>-<sha> folder, not a zip inside a zip.
+          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload
           if-no-files-found: error
           retention-days: 14
 
@@ -181,9 +181,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ogl-gdm-linux-${{ steps.sha.outputs.short }}
-          # upload-artifact always zips what it is handed, so hand it the
-          # unpacked payload: the download then expands straight into the
-          # tutorial folders instead of into another archive.
-          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload/ogl-gdm-linux-${{ steps.sha.outputs.short }}
+          # upload-artifact zips the contents of the directory it is handed,
+          # so hand it the one above the payload: the zip then holds a single
+          # ogl-gdm-<platform>-<sha> folder, not a zip inside a zip.
+          path: ${{ runner.temp }}/ogl-gdm-artifacts/payload
           if-no-files-found: error
           retention-days: 14
